@@ -73,13 +73,58 @@ func (m *Manager) Start(ctx context.Context) {
 // Stop terminates keepalived and the background monitor.
 func (m *Manager) Stop() {
 	close(m.stopCh)
+	m.runNotifyScripts("BACKUP", nil)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.stopProcessLocked()
 }
 
-// Apply renders keepalived.conf, validates it with `keepalived -t`, and starts/reloads the daemon.
+// runNotifyScripts runs notify_<id>.sh with the given state. If only is non-nil, restricts to those instance IDs.
+func (m *Manager) runNotifyScripts(state string, only map[string]bool) {
+	entries, err := os.ReadDir(m.scriptsDir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasPrefix(name, "notify_") || !strings.HasSuffix(name, ".sh") {
+			continue
+		}
+		id := strings.TrimSuffix(strings.TrimPrefix(name, "notify_"), ".sh")
+		if only != nil && !only[id] {
+			continue
+		}
+		out, err := exec.Command("/bin/sh", filepath.Join(m.scriptsDir, name), state).CombinedOutput()
+		if err != nil {
+			m.appendLog(fmt.Sprintf("[panel] notify script %s %s failed: %v %s", name, state, err, strings.TrimSpace(string(out))))
+		}
+	}
+}
+
+// Apply renders config and then re-syncs UDP SNAT rules for instances whose VIP is currently bound locally.
 func (m *Manager) Apply() error {
+	// Clear any previously installed SNAT rules before scripts are regenerated.
+	m.runNotifyScripts("BACKUP", nil)
+	err := m.applyInner()
+
+	bound := network.BoundIPv4Set()
+	master := make(map[string]bool)
+	for _, inst := range m.store.Get().Instances {
+		if !inst.Enabled || inst.Maintenance || len(inst.UDPSNATPorts) == 0 || len(inst.VIPs) == 0 {
+			continue
+		}
+		if _, ok := bound[stripCIDR(inst.VIPs[0])]; ok {
+			master[sanitizeID(inst.ID)] = true
+		}
+	}
+	if len(master) > 0 {
+		m.runNotifyScripts("MASTER", master)
+	}
+	return err
+}
+
+// applyInner renders keepalived.conf, validates it with `keepalived -t`, and starts/reloads the daemon.
+func (m *Manager) applyInner() error {
 	cfg := m.store.Get()
 	enabledCount := 0
 	for _, inst := range cfg.Instances {
@@ -97,7 +142,7 @@ func (m *Manager) Apply() error {
 	// Clean old scripts and write current ones.
 	if entries, err := os.ReadDir(m.scriptsDir); err == nil {
 		for _, e := range entries {
-			if !e.IsDir() && strings.HasPrefix(e.Name(), "check_") {
+			if !e.IsDir() && (strings.HasPrefix(e.Name(), "check_") || strings.HasPrefix(e.Name(), "notify_")) {
 				_ = os.Remove(filepath.Join(m.scriptsDir, e.Name()))
 			}
 		}

@@ -37,6 +37,7 @@ type Instance struct {
 	VIPs            []string      `json:"vips"`
 	AuthPass        string        `json:"auth_pass"`
 	AdvertInt       int           `json:"advert_int"`
+	UDPSNATPorts    []int         `json:"udp_snat_ports,omitempty"`
 	Checks          []HealthCheck `json:"checks"`
 }
 
@@ -309,6 +310,11 @@ func ValidateInstance(inst Instance) error {
 	if !passRegex.MatchString(inst.AuthPass) {
 		return errors.New("auth_pass must be 1-8 alphanumeric/symbol characters")
 	}
+	for _, p := range inst.UDPSNATPorts {
+		if p < 1 || p > 65535 {
+			return fmt.Errorf("invalid udp_snat_port %d (must be 1-65535)", p)
+		}
+	}
 	for i, chk := range inst.Checks {
 		if chk.Type != "tcp" && chk.Type != "http" {
 			return fmt.Errorf("check #%d: type must be tcp or http", i+1)
@@ -371,6 +377,18 @@ func normalizeInstance(inst *Instance) {
 	}
 	inst.VIPs = cleanVIPs
 
+	if len(inst.UDPSNATPorts) > 0 {
+		seen := make(map[int]bool, len(inst.UDPSNATPorts))
+		cleanPorts := make([]int, 0, len(inst.UDPSNATPorts))
+		for _, p := range inst.UDPSNATPorts {
+			if p > 0 && !seen[p] {
+				seen[p] = true
+				cleanPorts = append(cleanPorts, p)
+			}
+		}
+		inst.UDPSNATPorts = cleanPorts
+	}
+
 	for i := range inst.Checks {
 		inst.Checks[i].Type = strings.ToLower(strings.TrimSpace(inst.Checks[i].Type))
 		inst.Checks[i].Target = strings.TrimSpace(inst.Checks[i].Target)
@@ -411,6 +429,7 @@ func cloneInstance(inst Instance) Instance {
 	out := inst
 	out.PeerIPs = append([]string(nil), inst.PeerIPs...)
 	out.VIPs = append([]string(nil), inst.VIPs...)
+	out.UDPSNATPorts = append([]int(nil), inst.UDPSNATPorts...)
 	out.Checks = append([]HealthCheck(nil), inst.Checks...)
 	return out
 }

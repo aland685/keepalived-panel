@@ -85,6 +85,15 @@ func Render(nodeName string, instances []config.Instance, scriptsDir string) Ren
 		b.WriteString("    track_script {\n")
 		b.WriteString(fmt.Sprintf("        %s\n", vrrpScriptName))
 		b.WriteString("    }\n")
+
+		if len(inst.UDPSNATPorts) > 0 && len(inst.VIPs) > 0 {
+			notifyName := fmt.Sprintf("notify_%s.sh", sanitizeID(inst.ID))
+			notifyPath := filepath.ToSlash(filepath.Join(scriptsDir, notifyName))
+			scripts[notifyName] = renderNotifyScript(inst)
+			b.WriteString(fmt.Sprintf("    notify_master \"%s MASTER\"\n", notifyPath))
+			b.WriteString(fmt.Sprintf("    notify_backup \"%s BACKUP\"\n", notifyPath))
+			b.WriteString(fmt.Sprintf("    notify_fault  \"%s FAULT\"\n", notifyPath))
+		}
 		b.WriteString("}\n\n")
 	}
 
@@ -117,6 +126,48 @@ func renderCheckScript(inst config.Instance) string {
 		case "http":
 			b.WriteString(fmt.Sprintf("curl -fsS -m 3 -o /dev/null %s >/dev/null 2>&1 || exit 1\n", shellQuote(chk.Target)))
 		}
+	}
+	b.WriteString("exit 0\n")
+	return b.String()
+}
+
+func renderNotifyScript(inst config.Instance) string {
+	vipIP := strings.Split(inst.VIPs[0], "/")[0]
+	var b strings.Builder
+	b.WriteString("#!/bin/sh\n")
+	b.WriteString(fmt.Sprintf("# Auto UDP VIP SNAT hook for %s (%s)\n", inst.Name, inst.ID))
+	b.WriteString("STATE=\"$1\"\n")
+	b.WriteString(fmt.Sprintf("VIP=%s\n", shellQuote(vipIP)))
+	b.WriteString(`
+# Pick the active iptables backend matching the host kernel (legacy vs nft)
+IPT=""
+for bin in iptables-nft iptables-legacy iptables; do
+    if command -v "$bin" >/dev/null 2>&1 && "$bin" -t nat -S POSTROUTING >/dev/null 2>&1; then
+        if "$bin" -t nat -S POSTROUTING 2>/dev/null | grep -q "DOCKER"; then
+            IPT="$bin"
+            break
+        fi
+        [ -z "$IPT" ] && IPT="$bin"
+    fi
+done
+[ -z "$IPT" ] && exit 0
+
+apply_port() {
+    PORT="$1"
+    if [ "$STATE" = "MASTER" ]; then
+        "$IPT" -t nat -C POSTROUTING -p udp --sport "$PORT" -j SNAT --to-source "$VIP" 2>/dev/null || \
+            "$IPT" -t nat -I POSTROUTING 1 -p udp --sport "$PORT" -j SNAT --to-source "$VIP" 2>/dev/null || true
+    else
+        while "$IPT" -t nat -D POSTROUTING -p udp --sport "$PORT" -j SNAT --to-source "$VIP" 2>/dev/null; do :; done
+    fi
+    if command -v conntrack >/dev/null 2>&1; then
+        conntrack -D -p udp --sport "$PORT" >/dev/null 2>&1 || true
+        conntrack -D -p udp --dport "$PORT" >/dev/null 2>&1 || true
+    fi
+}
+`)
+	for _, p := range inst.UDPSNATPorts {
+		b.WriteString(fmt.Sprintf("apply_port %d\n", p))
 	}
 	b.WriteString("exit 0\n")
 	return b.String()

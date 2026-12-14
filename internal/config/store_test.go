@@ -54,6 +54,32 @@ func TestStoreUpsertAndBuildPeerCopy(t *testing.T) {
 	}
 }
 
+func TestUDPSNATPortsNormalizeAndPeerCopy(t *testing.T) {
+	store, _ := NewStore(filepath.Join(t.TempDir(), "config.json"), "N")
+	inst, err := store.UpsertInstance(Instance{
+		Name: "RD", Enabled: true, Role: "primary", Interface: "eth0", VirtualRouterID: 60, Priority: 120,
+		LocalIP: "192.168.0.30", PeerIPs: []string{"192.168.0.40"}, VIPs: []string{"192.168.0.35"},
+		AuthPass: "RdHa2026", UDPSNATPorts: []int{44336, 44336, 0, 21116},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inst.UDPSNATPorts) != 2 || inst.UDPSNATPorts[0] != 44336 || inst.UDPSNATPorts[1] != 21116 {
+		t.Fatalf("unexpected ports: %v", inst.UDPSNATPorts)
+	}
+	peer, err := BuildPeerCopy(inst, "")
+	if err != nil || len(peer.UDPSNATPorts) != 2 {
+		t.Fatalf("peer copy lost ports: %v %v", peer.UDPSNATPorts, err)
+	}
+	bad := inst
+	bad.ID = ""
+	bad.VirtualRouterID = 61
+	bad.UDPSNATPorts = []int{70000}
+	if _, err := store.UpsertInstance(bad); err == nil {
+		t.Fatal("expected invalid port error")
+	}
+}
+
 func TestStoreRejectsDuplicateVRID(t *testing.T) {
 	dir := t.TempDir()
 	store, _ := NewStore(filepath.Join(dir, "config.json"), "NodeA")

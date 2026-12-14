@@ -12,7 +12,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} \
     go build -ldflags="-s -w" -o /out/keepalived-panel ./cmd/server
 
 FROM alpine:3.20
-RUN apk add --no-cache keepalived netcat-openbsd curl iproute2 ca-certificates tzdata
+RUN apk add --no-cache keepalived netcat-openbsd curl iproute2 iptables iptables-legacy conntrack-tools ca-certificates tzdata
 
 ENV TZ=Asia/Shanghai \
     PANEL_PORT=18080 \

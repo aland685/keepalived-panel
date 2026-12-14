@@ -54,6 +54,24 @@ func TestRenderKeepalivedConfig(t *testing.T) {
 	}
 }
 
+func TestRenderUDPSNATNotifyHooks(t *testing.T) {
+	inst := config.Instance{
+		ID: "rd01", Name: "RustDesk", Enabled: true, Role: "primary", Interface: "eth0",
+		VirtualRouterID: 51, Priority: 120, LocalIP: "192.168.0.30", PeerIPs: []string{"192.168.0.40"},
+		VIPs: []string{"192.168.0.35/24"}, AuthPass: "RdHa2026", UDPSNATPorts: []int{44336},
+	}
+	bundle := Render("n", []config.Instance{inst}, "/tmp/s")
+	for _, want := range []string{"notify_master", "notify_backup", "notify_fault"} {
+		if !strings.Contains(bundle.ConfigText, want) {
+			t.Fatalf("missing %s in:\n%s", want, bundle.ConfigText)
+		}
+	}
+	s := bundle.Scripts["notify_rd01.sh"]
+	if !strings.Contains(s, "-I POSTROUTING 1") || !strings.Contains(s, "conntrack -D") || !strings.Contains(s, "apply_port 44336") {
+		t.Fatalf("unexpected notify script:\n%s", s)
+	}
+}
+
 func TestRenderMaintenanceScriptForcesExit1(t *testing.T) {
 	instances := []config.Instance{
 		{

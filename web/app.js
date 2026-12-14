@@ -166,6 +166,7 @@ function renderOverview(data) {
           <span class="meta-tag">网卡 ${esc(inst.interface)}</span>
           <span class="meta-tag">VRID ${inst.virtual_router_id} · 权重 ${inst.priority}</span>
           ${inst.nopreempt ? '<span class="meta-tag">非抢占</span>' : ''}
+          ${(inst.udp_snat_ports || []).length ? `<span class="meta-tag">UDP SNAT: ${esc(inst.udp_snat_ports.join(','))}</span>` : ''}
         </div>
         ${probes ? `<div class="probe-list">${probes}</div>` : '<div class="muted">未配置健康检查项（仅检测主机宕机）</div>'}
         <div class="card-actions">
@@ -231,6 +232,7 @@ function openNewInstance(templateName = '') {
   $('instPeerIPs').value = '';
   $('instVRID').value = nextAvailableVRID();
   $('instAuthPass').value = 'RdHa2026';
+  $('instUDPSNATPorts').value = '';
   $('checksList').innerHTML = '';
 
   populateInterfaces('');
@@ -255,6 +257,7 @@ function applyTemplate(name) {
     if (!$('instVIP').value) $('instVIP').value = '192.168.0.35/24';
     addCheckRow('tcp', '21116', 3);
     addCheckRow('tcp', '21117', 3);
+    $('instUDPSNATPorts').value = '21116';
   } else if (name === 'nginx') {
     $('instName').value = '反向代理 (NPM/Nginx)';
     addCheckRow('tcp', '80', 3);
@@ -280,6 +283,7 @@ window.openEditInstance = function (id) {
   $('instPeerIPs').value = (inst.peer_ips || []).join(', ');
   $('instVRID').value = inst.virtual_router_id;
   $('instAuthPass').value = inst.auth_pass;
+  $('instUDPSNATPorts').value = (inst.udp_snat_ports || []).join(', ');
   populateInterfaces(inst.interface);
 
   $('checksList').innerHTML = '';
@@ -403,6 +407,7 @@ $('instanceForm').addEventListener('submit', async (e) => {
     vips: $('instVIP').value.split(',').map((s) => s.trim()).filter(Boolean),
     auth_pass: $('instAuthPass').value.trim(),
     advert_int: 1,
+    udp_snat_ports: $('instUDPSNATPorts').value.split(',').map((s) => parseInt(s.trim(), 10)).filter((n) => Number.isInteger(n) && n > 0),
     checks,
   };
 

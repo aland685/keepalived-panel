@@ -46,11 +46,13 @@ jobs:
             type=semver,pattern={{version}}
             type=sha
 
-      - name: Build and push amd64 + arm64
+      - name: Build and push amd64 + arm64 + arm/v7
         uses: docker/build-push-action@v6
         with:
           context: .
-          platforms: linux/amd64,linux/arm64
+          platforms: linux/amd64,linux/arm64,linux/arm/v7
+          provenance: false
+          sbom: false
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

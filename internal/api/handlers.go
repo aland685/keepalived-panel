@@ -23,17 +23,19 @@ type Server struct {
 	manager  *keepalived.Manager
 	notifier *notify.Sender
 	webFS    fs.FS
+	version  string
 	httpCli  *http.Client
 }
 
 // NewServer constructs an API Server.
-func NewServer(store *config.Store, authMgr *auth.Manager, mgr *keepalived.Manager, notifier *notify.Sender, webFS fs.FS) *Server {
+func NewServer(store *config.Store, authMgr *auth.Manager, mgr *keepalived.Manager, notifier *notify.Sender, webFS fs.FS, version string) *Server {
 	return &Server{
 		store:    store,
 		auth:     authMgr,
 		manager:  mgr,
 		notifier: notifier,
 		webFS:    webFS,
+		version:  version,
 		httpCli:  &http.Client{Timeout: 3 * time.Second},
 	}
 }
@@ -155,6 +157,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
+		"version":            s.version,
 		"node_name":          cfg.NodeName,
 		"peer_panel_url":     cfg.PeerPanelURL,
 		"has_peer_password":  cfg.PeerPanelPassword != "",

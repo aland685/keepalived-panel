@@ -19,6 +19,9 @@ import (
 	"github.com/aland685/keepalived-panel/internal/notify"
 )
 
+// Version is injected at build time via -ldflags; defaults to 1.1.1.
+var Version = "1.1.1"
+
 func main() {
 	port := envOr("PANEL_PORT", "18080")
 	dataDir := envOr("DATA_DIR", "/data")
@@ -50,7 +53,7 @@ func main() {
 		log.Fatalf("load embedded web assets: %v", err)
 	}
 
-	srv := api.NewServer(store, authMgr, mgr, notifier, webRoot)
+	srv := api.NewServer(store, authMgr, mgr, notifier, webRoot, Version)
 	httpServer := &http.Server{
 		Addr:              ":" + port,
 		Handler:           srv.Handler(),

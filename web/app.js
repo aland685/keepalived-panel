@@ -79,6 +79,9 @@ async function refreshOverview() {
 
 function renderOverview(data) {
   $('nodeNameTitle').textContent = data.node_name || 'NAS 节点';
+  if (data.version) {
+    $('versionBadge').textContent = 'v' + String(data.version).replace(/^v/, '');
+  }
   const daemonBadge = $('daemonBadge');
   if (data.keepalived_running) {
     daemonBadge.className = 'pill pill-green';

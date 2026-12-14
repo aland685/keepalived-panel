@@ -47,7 +47,6 @@ func Render(nodeName string, instances []config.Instance, scriptsDir string) Ren
 		b.WriteString(fmt.Sprintf("vrrp_script %s {\n", vrrpScriptName))
 		b.WriteString(fmt.Sprintf("    script \"%s\"\n", scriptPath))
 		b.WriteString(fmt.Sprintf("    interval %d\n", interval))
-		b.WriteString("    weight -30\n")
 		b.WriteString("    fall 2\n")
 		b.WriteString("    rise 2\n")
 		b.WriteString("}\n\n")

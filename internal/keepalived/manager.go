@@ -112,6 +112,7 @@ func (m *Manager) Apply() error {
 	if err := os.WriteFile(m.confPath, []byte(bundle.ConfigText), 0o600); err != nil {
 		return fmt.Errorf("write keepalived.conf: %w", err)
 	}
+	_ = os.Chmod(m.confPath, 0o600)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()

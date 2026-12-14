@@ -36,7 +36,8 @@ func main() {
 	}
 
 	notifier := notify.NewSender()
-	kaDir := filepath.Join(dataDir, "keepalived")
+	// Store generated keepalived runtime files inside container /tmp so NAS host ACL/mount umask never sets +x on keepalived.conf.
+	kaDir := "/tmp/keepalived"
 	mgr := keepalived.NewManager(store, notifier, kaDir)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

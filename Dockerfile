@@ -3,7 +3,7 @@
 FROM --platform=$BUILDPLATFORM golang:1.23-alpine AS builder
 ARG TARGETOS
 ARG TARGETARCH
-ARG APP_VERSION=1.1.1
+ARG APP_VERSION=1.1.2
 WORKDIR /src
 
 COPY go.mod ./

@@ -135,14 +135,15 @@ func renderNotifyScript(inst config.Instance) string {
 	vipIP := strings.Split(inst.VIPs[0], "/")[0]
 	var b strings.Builder
 	b.WriteString("#!/bin/sh\n")
-	b.WriteString(fmt.Sprintf("# Auto UDP VIP SNAT hook for %s (%s)\n", inst.Name, inst.ID))
+	b.WriteString(fmt.Sprintf("# Auto UDP VIP DNAT hook for %s (%s)\n", inst.Name, inst.ID))
 	b.WriteString("STATE=\"$1\"\n")
 	b.WriteString(fmt.Sprintf("VIP=%s\n", shellQuote(vipIP)))
+	b.WriteString(fmt.Sprintf("LOCAL_IP=%s\n", shellQuote(inst.LocalIP)))
 	b.WriteString(`
 # Pick the active iptables backend matching the host kernel (legacy vs nft)
 IPT=""
 for bin in iptables-nft iptables-legacy iptables; do
-    if command -v "$bin" >/dev/null 2>&1 && "$bin" -t nat -S POSTROUTING >/dev/null 2>&1; then
+    if command -v "$bin" >/dev/null 2>&1 && "$bin" -t nat -S PREROUTING >/dev/null 2>&1; then
         if "$bin" -t nat -S POSTROUTING 2>/dev/null | grep -q "DOCKER"; then
             IPT="$bin"
             break
@@ -154,11 +155,12 @@ done
 
 apply_port() {
     PORT="$1"
+    while "$IPT" -t nat -D POSTROUTING -p udp --sport "$PORT" -j SNAT --to-source "$VIP" 2>/dev/null; do :; done
     if [ "$STATE" = "MASTER" ]; then
-        "$IPT" -t nat -C POSTROUTING -p udp --sport "$PORT" -j SNAT --to-source "$VIP" 2>/dev/null || \
-            "$IPT" -t nat -I POSTROUTING 1 -p udp --sport "$PORT" -j SNAT --to-source "$VIP" 2>/dev/null || true
+        "$IPT" -t nat -C PREROUTING -d "$VIP" -p udp --dport "$PORT" -j DNAT --to-destination "$LOCAL_IP" 2>/dev/null || \
+            "$IPT" -t nat -I PREROUTING 1 -d "$VIP" -p udp --dport "$PORT" -j DNAT --to-destination "$LOCAL_IP" 2>/dev/null || true
     else
-        while "$IPT" -t nat -D POSTROUTING -p udp --sport "$PORT" -j SNAT --to-source "$VIP" 2>/dev/null; do :; done
+        while "$IPT" -t nat -D PREROUTING -d "$VIP" -p udp --dport "$PORT" -j DNAT --to-destination "$LOCAL_IP" 2>/dev/null; do :; done
     fi
     if command -v conntrack >/dev/null 2>&1; then
         conntrack -D -p udp --sport "$PORT" >/dev/null 2>&1 || true

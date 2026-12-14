@@ -67,7 +67,7 @@ func TestRenderUDPSNATNotifyHooks(t *testing.T) {
 		}
 	}
 	s := bundle.Scripts["notify_rd01.sh"]
-	if !strings.Contains(s, "-I POSTROUTING 1") || !strings.Contains(s, "conntrack -D") || !strings.Contains(s, "apply_port 44336") {
+	if !strings.Contains(s, "-I PREROUTING 1") || !strings.Contains(s, "--to-destination") || !strings.Contains(s, "conntrack -D") || !strings.Contains(s, "apply_port 44336") {
 		t.Fatalf("unexpected notify script:\n%s", s)
 	}
 }

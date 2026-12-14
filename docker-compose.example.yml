@@ -1,0 +1,17 @@
+services:
+  keepalived-panel:
+    container_name: keepalived-panel
+    image: ghcr.io/aland685/keepalived-panel:latest
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+      - NET_BROADCAST
+      - NET_RAW
+    environment:
+      - TZ=Asia/Shanghai
+      - PANEL_PORT=18080
+      - PANEL_PASSWORD=请改为你的管理密码
+      - NODE_NAME=飞牛NAS
+    volumes:
+      - ./data:/data
+    restart: unless-stopped

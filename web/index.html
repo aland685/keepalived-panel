@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Keepalived 高可用管理面板</title>
+  <link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+  <div id="loginView" class="login-wrap hidden">
+    <div class="login-card">
+      <div class="brand-badge">HA CLUSTER</div>
+      <h1>Keepalived 高可用面板</h1>
+      <p class="muted">请输入管理密码（环境变量 <code>PANEL_PASSWORD</code>）</p>
+      <form id="loginForm">
+        <input id="loginPassword" type="password" placeholder="管理密码" required autocomplete="current-password" />
+        <button type="submit" class="btn btn-primary btn-full">登录</button>
+      </form>
+      <div id="loginError" class="error-text hidden"></div>
+    </div>
+  </div>
+
+  <div id="appView" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="logo-dot"></div>
+        <div>
+          <div class="title-row">
+            <h1 id="nodeNameTitle">NAS 节点</h1>
+            <span id="daemonBadge" class="pill pill-muted">检测中...</span>
+            <span id="peerBadge" class="pill pill-muted hidden">对端未配置</span>
+          </div>
+          <div class="subtitle">VRRP 单播虚拟 IP 高可用集群控制台</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button class="btn btn-primary" id="btnAddInstance">+ 新增业务</button>
+        <button class="btn btn-secondary" id="btnImport">导入配置</button>
+        <button class="btn btn-secondary" id="btnSettings">设置与 Qmsg 通知</button>
+        <button class="btn btn-secondary" id="btnLogs">日志 / 配置</button>
+        <button class="btn btn-ghost" id="btnLogout">退出</button>
+      </div>
+    </header>
+
+    <main class="container">
+      <div id="splitBrainBanner" class="alert alert-danger hidden"></div>
+      <div id="daemonErrorBanner" class="alert alert-warn hidden"></div>
+
+      <section id="peerStrip" class="peer-strip hidden">
+        <div class="peer-strip-title">对端节点状态联动</div>
+        <div id="peerStripBody" class="peer-strip-body"></div>
+      </section>
+
+      <section id="emptyState" class="empty-card hidden">
+        <h2>还没有高可用业务</h2>
+        <p class="muted">点击右上角 <strong>+ 新增业务</strong>，可使用内置的「RustDesk 中转」模板 10 秒完成配置。</p>
+        <button class="btn btn-primary" id="btnEmptyAdd">+ 立即创建 RustDesk 高可用</button>
+      </section>
+
+      <section id="instancesGrid" class="instances-grid"></section>
+    </main>
+  </div>
+
+  <!-- 新增/编辑业务弹窗 -->
+  <dialog id="instanceDialog" class="modal">
+    <form id="instanceForm" method="dialog" class="modal-box">
+      <div class="modal-header">
+        <h2 id="instanceModalTitle">新增高可用业务</h2>
+        <button type="button" class="icon-close" data-close="instanceDialog">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="template-bar">
+          <span class="muted">快捷模板：</span>
+          <button type="button" class="chip" data-tpl="rustdesk">RustDesk 中转 (21116+21117)</button>
+          <button type="button" class="chip" data-tpl="nginx">Nginx / NPM (80+443)</button>
+          <button type="button" class="chip" data-tpl="web">通用 Web 服务</button>
+        </div>
+
+        <input type="hidden" id="instId" />
+        <div class="form-grid">
+          <label>
+            <span>业务名称 *</span>
+            <input id="instName" required placeholder="例如：RustDesk 中转" />
+          </label>
+          <label>
+            <span>节点角色 *</span>
+            <select id="instRole">
+              <option value="primary">首选主机（推荐，优先级 120，不抢断）</option>
+              <option value="backup">备用主机（优先级 100，不抢断）</option>
+            </select>
+          </label>
+          <label>
+            <span>监听网卡 *</span>
+            <select id="instInterface" required></select>
+          </label>
+          <label>
+            <span>虚拟 IP (VIP) *</span>
+            <input id="instVIP" required placeholder="例如：192.168.0.35/24" />
+          </label>
+          <label>
+            <span>本机内网 IP *</span>
+            <input id="instLocalIP" required placeholder="例如：192.168.0.30" />
+          </label>
+          <label>
+            <span>对端内网 IP（多个用逗号分隔）*</span>
+            <input id="instPeerIPs" required placeholder="例如：192.168.0.40" />
+          </label>
+          <label>
+            <span>路由 ID (1-255) *</span>
+            <input id="instVRID" type="number" min="1" max="255" value="51" required />
+          </label>
+          <label>
+            <span>优先级 (1-254) *</span>
+            <input id="instPriority" type="number" min="1" max="254" value="120" required />
+          </label>
+          <label>
+            <span>VRRP 认证密码 (1-8位) *</span>
+            <input id="instAuthPass" maxlength="8" value="RdHa2026" required />
+          </label>
+          <label class="checkbox-inline">
+            <input id="instNoPreempt" type="checkbox" checked />
+            <span>非抢占模式（推荐：故障恢复后不强行抢断连接）</span>
+          </label>
+          <label class="checkbox-inline">
+            <input id="instEnabled" type="checkbox" checked />
+            <span>启用此业务</span>
+          </label>
+        </div>
+
+        <div class="checks-section">
+          <div class="checks-header">
+            <span>本地健康检查项（全部通过才持有 VIP）</span>
+            <button type="button" class="btn btn-sm btn-secondary" id="btnAddCheck">+ 添加检查项</button>
+          </div>
+          <div id="checksList" class="checks-list"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close="instanceDialog">取消</button>
+        <button type="submit" class="btn btn-primary">保存并热加载</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 设置与通知弹窗 -->
+  <dialog id="settingsDialog" class="modal">
+    <form id="settingsForm" method="dialog" class="modal-box">
+      <div class="modal-header">
+        <h2>系统设置与 Qmsg 切换通知</h2>
+        <button type="button" class="icon-close" data-close="settingsDialog">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <label>
+            <span>本机节点名称</span>
+            <input id="setNodeName" placeholder="例如：飞牛NAS" />
+          </label>
+          <label>
+            <span>对端面板地址（可选，用于联动与一键同步）</span>
+            <input id="setPeerURL" placeholder="例如：http://192.168.0.40:18080" />
+          </label>
+          <label class="full-span">
+            <span>对端面板密码（留空表示不修改已保存密码）</span>
+            <input id="setPeerPass" type="password" placeholder="填写对端 PANEL_PASSWORD" />
+          </label>
+        </div>
+
+        <hr class="divider" />
+        <h3>Qmsg 酱推送通知</h3>
+        <div class="form-grid">
+          <label>
+            <span>Qmsg Key</span>
+            <input id="setQmsgKey" placeholder="在 qmsg.zendee.cn 获取的 KEY" />
+          </label>
+          <label>
+            <span>推送方式</span>
+            <select id="setQmsgMode">
+              <option value="send">私聊 QQ (send)</option>
+              <option value="group">QQ 群消息 (group)</option>
+            </select>
+          </label>
+          <label>
+            <span>指定接收 QQ / 群号（可选）</span>
+            <input id="setQmsgQQ" placeholder="留空发给默认绑定 QQ" />
+          </label>
+          <label>
+            <span>通用 Webhook URL（可选）</span>
+            <input id="setWebhook" placeholder="https://..." />
+          </label>
+        </div>
+        <div class="notify-toggles">
+          <label class="checkbox-inline"><input id="setOnMaster" type="checkbox" /> <span>接管为主机 (MASTER) 时通知</span></label>
+          <label class="checkbox-inline"><input id="setOnBackup" type="checkbox" /> <span>退回备机 (BACKUP) 时通知</span></label>
+          <label class="checkbox-inline"><input id="setOnFault" type="checkbox" /> <span>异常或维护 (FAULT) 时通知</span></label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="btnTestNotify">发送测试通知</button>
+        <div class="spacer"></div>
+        <button type="button" class="btn btn-secondary" data-close="settingsDialog">取消</button>
+        <button type="submit" class="btn btn-primary">保存设置</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 导出/导入对端配置弹窗 -->
+  <dialog id="peerJsonDialog" class="modal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h2 id="peerJsonTitle">对端配置</h2>
+        <button type="button" class="icon-close" data-close="peerJsonDialog">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="peerJsonHint" class="muted"></p>
+        <textarea id="peerJsonText" rows="12" class="code-area"></textarea>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close="peerJsonDialog">关闭</button>
+        <button type="button" class="btn btn-primary" id="btnPeerJsonAction">确认</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- 日志与配置预览弹窗 -->
+  <dialog id="logsDialog" class="modal">
+    <div class="modal-box modal-wide">
+      <div class="modal-header">
+        <h2>Keepalived 运行日志与生成配置</h2>
+        <button type="button" class="icon-close" data-close="logsDialog">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="tabs">
+          <button type="button" class="tab active" data-tab="logs">运行日志</button>
+          <button type="button" class="tab" data-tab="conf">keepalived.conf</button>
+        </div>
+        <pre id="logsPre" class="log-box"></pre>
+        <pre id="confPre" class="log-box hidden"></pre>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="btnRefreshLogs">刷新</button>
+        <button type="button" class="btn btn-primary" data-close="logsDialog">关闭</button>
+      </div>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
